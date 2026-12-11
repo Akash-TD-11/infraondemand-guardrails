@@ -137,3 +137,95 @@ test_untaggable_resource_ignored if {
 	}
 	count(all_denies(p)) == 0
 }
+
+# ---------------------------------------------------------------------------
+# Additional cases
+# ---------------------------------------------------------------------------
+
+azure_tags := object.union(good_tags, {"iod-module": "storage-account/azurerm", "iod-module-version": "1.2.0"})
+
+azure_catalog := object.union(catalog, {"approved_modules": {"storage-account/azurerm": {"min_version": "1.2.0", "blocked_versions": []}}})
+
+test_azure_resource_without_tags_all_passes if {
+	p := {
+		"configuration": {"root_module": {"module_calls": {"st": {"source": "app.terraform.io/infraondemand/storage-account/azurerm", "version_constraint": "1.2.0"}}}},
+		"resource_changes": [{
+			"address": "module.st.azurerm_storage_account.this", "module_address": "module.st", "mode": "managed",
+			"type": "azurerm_storage_account", "change": {"actions": ["create"], "after": {"name": "x", "tags": azure_tags}},
+		}],
+	}
+	count(modules.deny) == 0 with input as p with data.iod as azure_catalog
+	count(tags.deny) == 0 with input as p with data.iod as azure_catalog with data.iod_run as run
+}
+
+test_one_bad_module_among_good_ones_denied if {
+	p := object.union(good_plan, {"configuration": {"root_module": {"module_calls": {
+		"data": {"source": "app.terraform.io/infraondemand/s3-bucket/aws", "version_constraint": "1.5.0"},
+		"rogue": {"source": "github.com/someone/module", "version_constraint": null},
+	}}}})
+	denies := modules.deny with input as p with data.iod as catalog
+	count(denies) == 1
+	some msg in denies
+	startswith(msg, "module.rogue")
+}
+
+test_exact_pin_with_equals_sign_allowed if {
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "= 1.5.0", "module.data.aws_s3_bucket.this", "module.data", good_tags)
+	count(all_denies(p)) == 0
+}
+
+test_update_of_raw_resource_denied if {
+	p := {
+		"configuration": {"root_module": {}},
+		"resource_changes": [{"address": "aws_s3_bucket.legacy", "mode": "managed", "type": "aws_s3_bucket", "change": {"actions": ["update"], "after": {"bucket": "x"}}}],
+	}
+	some msg in modules.deny with input as p with data.iod as catalog
+	contains(msg, "aws_s3_bucket.legacy")
+}
+
+test_no_op_raw_resource_ignored if {
+	p := {
+		"configuration": {"root_module": {}},
+		"resource_changes": [{"address": "aws_s3_bucket.legacy", "mode": "managed", "type": "aws_s3_bucket", "change": {"actions": ["no-op"], "after": {"bucket": "x"}}}],
+	}
+	count(modules.deny) == 0 with input as p with data.iod as catalog
+}
+
+test_root_data_source_allowed if {
+	p := object.union(good_plan, {"configuration": {"root_module": {"resources": [{"address": "data.aws_caller_identity.me", "mode": "data", "type": "aws_caller_identity"}]}}})
+	count(all_denies(p)) == 0
+}
+
+test_null_resource_at_root_denied if {
+	p := {"configuration": {"root_module": {"resources": [{"address": "null_resource.x", "mode": "managed", "type": "null_resource"}]}}, "resource_changes": []}
+	some msg in modules.deny with input as p with data.iod as catalog
+	contains(msg, "null_resource")
+}
+
+test_nested_module_resource_traced_to_root_call if {
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "1.5.0", "module.data.module.inner.aws_s3_bucket.this", "module.data.module.inner", good_tags)
+	count(all_denies(p)) == 0
+}
+
+test_for_each_module_key_resolves if {
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "1.5.0", "module.data[\"eu.west\"].aws_s3_bucket.this", "module.data[\"eu.west\"]", good_tags)
+	count(all_denies(p)) == 0
+}
+
+test_tag_update_that_drops_provenance_denied if {
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "1.5.0", "module.data.aws_s3_bucket.this", "module.data", object.remove(good_tags, ["iod-module"]))
+	p2 := json.patch(p, [{"op": "replace", "path": "/resource_changes/0/change/actions", "value": ["update"]}])
+	some msg in all_denies(p2)
+	contains(msg, "missing required tags")
+}
+
+test_run_check_skipped_without_run_data if {
+	# Lets teams run the policy locally without pipeline data.
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "1.5.0", "module.data.aws_s3_bucket.this", "module.data", object.union(good_tags, {"iod-pipeline-run": "local"}))
+	count(tags.deny) == 0 with input as p with data.iod as catalog
+}
+
+test_minimum_version_boundary_allowed if {
+	p := plan("app.terraform.io/infraondemand/s3-bucket/aws", "1.4.0", "module.data.aws_s3_bucket.this", "module.data", object.union(good_tags, {"iod-module-version": "1.4.0"}))
+	count(all_denies(p)) == 0
+}

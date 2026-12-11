@@ -67,8 +67,11 @@ Only the pipeline can change `iod-*` tags in AWS (SCP `ProtectProvenanceTags`).
 ## Tests
 
 ```bash
-make test        # OPA policy tests + detector unit tests + terraform validate
+make test         # all automated suites (needs opa)
+make test-local   # all except the OPA suite
 ```
+
+101 automated cases across 12 suites, plus 45 end-to-end sandbox cases. See [TEST_CASES.md](TEST_CASES.md).
 
 ## Placeholders to replace
 
