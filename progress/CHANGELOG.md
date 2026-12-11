@@ -1,16 +1,16 @@
 # Changelog
 
-All work on 11 Dec 2026 (IST). Newest first.
+All work on 11 Dec 2026 (IST). Newest first. Times come from commits and test logs; `—` means the time was not recorded.
 
 | Time | Change | Where |
 |------|--------|-------|
-| 23:00 | Fixed Dependabot Terraform updates: rewrote one-line provider entries in 9 files, which Dependabot could not edit (`Content didn't change!` on azurerm). All tests re-run and passing | branch `chore/dependabot-terraform-fix` (not merged) |
-| 23:00 | Added this `progress/` folder | branch `chore/dependabot-terraform-fix` (not merged) |
+| — | Fixed Dependabot Terraform updates: rewrote one-line provider entries in 9 files, which Dependabot could not edit (`Content didn't change!` on azurerm). All tests re-run and passing | branch `chore/dependabot-terraform-fix` (not merged) |
+| — | Added this `progress/` folder | branch `chore/dependabot-terraform-fix` (not merged) |
 | 22:33 | Upgraded all 7 pinned Actions to Node 24 releases (checkout v7.0.1, setup-terraform v4.0.1, configure-aws-credentials v6.3.2, azure/login v3.1.0, upload-artifact v7.0.2, download-artifact v8.0.2, setup-tflint v6.3.2); grouped Dependabot updates. CI passed on PR and on `main` | PR #6, commit `8031de3` |
 | 22:33 | Closed Dependabot PRs #1–#5 as superseded by #6 | GitHub |
-| 21:50 | Full suite run including OPA: 101/101 pass; test report written | Claude Docs report |
 | 21:20 | Added test suites: Terraform tests for 8 modules (mocked providers), Python tests for 3 scripts, Lambda handler tests, 13 more policy cases; `TEST_CASES.md` with 45 E2E cases. CI passed | commit `96938ba` |
-| 21:00 | Mutation check: broke 3 controls on purpose; each was caught by a failing test | local |
+| 21:14 | Full suite run including OPA: 101/101 pass; test report written | local + Claude Docs report |
+| — | Mutation check: broke 3 controls on purpose; each was caught by a failing test | local |
 | 20:54 | Created public repo and pushed first commit (needed a fresh `gh` login with `workflow` scope) | commit `3737feb` |
 | Before push | Hardening: bounded apply role (no IAMFullAccess, permissions boundary), plan role denied data reads, Actions pinned to SHAs, conftest SHA-256 check, `persist-credentials: false`, input validation, GitHub rulesets + CODEOWNERS, module CI + contract script + contract tests, Dependabot | commit `3737feb` |
 | Before push | Initial build of all four layers: registry, pipeline workflow + OPA policies, AWS/Azure/GitHub guardrails, AWS/Azure detection, reference module, example team repo | commit `3737feb` |
