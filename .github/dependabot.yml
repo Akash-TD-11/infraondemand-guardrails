@@ -1,10 +1,17 @@
 version: 2
 updates:
+  # One weekly PR for all Action bumps, so pins never drift apart.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
   - package-ecosystem: terraform
     directories: ["/guardrails/*", "/guardrails/aws/*", "/detection/*", "/detection/aws/*", "/registry", "/modules/*"]
     schedule:
       interval: weekly
+    groups:
+      terraform-providers:
+        patterns: ["*"]

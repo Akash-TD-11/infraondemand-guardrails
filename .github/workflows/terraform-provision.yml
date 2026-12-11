@@ -72,12 +72,12 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Fetch platform policies
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.PLATFORM_REPO }}
           ref: ${{ env.PLATFORM_REF }}
@@ -114,7 +114,7 @@ jobs:
       - name: Static checks
         run: bash "$GITHUB_WORKSPACE/.iod-platform/pipeline/scripts/static-checks.sh" .
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           cli_config_credentials_hostname: ${{ env.REGISTRY_HOST }}
@@ -123,7 +123,7 @@ jobs:
 
       - name: Cloud login (read-only plan identity)
         if: inputs.cloud == 'aws'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ inputs.aws-account-id }}:role/iod-terraform-plan
           aws-region: ${{ inputs.aws-region }}
@@ -131,7 +131,7 @@ jobs:
 
       - name: Cloud login (read-only plan identity)
         if: inputs.cloud == 'azure'
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ inputs.azure-plan-client-id }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -174,7 +174,7 @@ jobs:
             --output github
 
       - name: Upload plan
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tfplan-${{ inputs.environment }}
           path: |
@@ -196,32 +196,32 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.PLATFORM_REPO }}
           ref: ${{ env.PLATFORM_REF }}
           path: .iod-platform
           persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           cli_config_credentials_hostname: ${{ env.REGISTRY_HOST }}
           cli_config_credentials_token: ${{ secrets.IOD_REGISTRY_TOKEN }}
           terraform_wrapper: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tfplan-${{ inputs.environment }}
           path: ${{ inputs.working-directory }}
 
       - name: Cloud login (apply identity)
         if: inputs.cloud == 'aws'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ inputs.aws-account-id }}:role/iod-terraform-pipeline
           aws-region: ${{ inputs.aws-region }}
@@ -229,7 +229,7 @@ jobs:
 
       - name: Cloud login (apply identity)
         if: inputs.cloud == 'azure'
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ inputs.azure-apply-client-id }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}

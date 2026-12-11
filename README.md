@@ -85,5 +85,5 @@ make test-local   # all except the OPA suite
 - Azure Policy cannot check who the caller is, so RBAC is the Azure equivalent of the SCP.
 - The Azure tag policy uses `mode = Indexed`, so resource groups are not covered. Add a second definition if teams create resource groups.
 - The plan role's data-read denies break refresh for a few resource types (`aws_s3_object`, `aws_secretsmanager_secret_version`, SecureString `aws_ssm_parameter`). Modules should not manage secret values; manage those outside Terraform or with `ignore_changes`.
-- Pinned Actions and tool versions need updating. Let Dependabot or Renovate propose bumps.
+- Pinned Actions and tool versions need updating. Dependabot proposes them weekly as one grouped PR. Major Action bumps are checked by repo CI only for `checkout`, `setup-terraform` and `setup-opa`; re-run E2E-01 after merging one.
 - Org rulesets need GitHub Team or Enterprise.
