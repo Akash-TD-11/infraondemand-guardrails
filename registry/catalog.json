@@ -1,0 +1,28 @@
+{
+  "iod": {
+    "registry_prefix": "app.terraform.io/infraondemand/",
+    "required_tags": ["iod-module", "iod-module-version", "iod-pipeline-run", "owner", "cost-center", "environment"],
+    "approved_modules": {
+      "s3-bucket/aws": {
+        "repo": "infraondemand/terraform-aws-s3-bucket",
+        "min_version": "1.4.0",
+        "blocked_versions": ["1.4.1"]
+      },
+      "vpc/aws": {
+        "repo": "infraondemand/terraform-aws-vpc",
+        "min_version": "2.0.0",
+        "blocked_versions": []
+      },
+      "storage-account/azurerm": {
+        "repo": "infraondemand/terraform-azurerm-storage-account",
+        "min_version": "1.2.0",
+        "blocked_versions": []
+      },
+      "vnet/azurerm": {
+        "repo": "infraondemand/terraform-azurerm-vnet",
+        "min_version": "1.0.0",
+        "blocked_versions": []
+      }
+    }
+  }
+}

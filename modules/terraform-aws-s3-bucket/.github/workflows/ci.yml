@@ -1,0 +1,14 @@
+# Each module repo's whole CI: the platform's module quality gate.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: infraondemand/platform-guardrails/.github/workflows/module-ci.yml@main

@@ -1,0 +1,6 @@
+# Changes here change what every business team is allowed to provision.
+*                                   @infraondemand/iod-platform
+/guardrails/                        @infraondemand/iod-platform @infraondemand/cloud-security
+/policy/                            @infraondemand/iod-platform @infraondemand/cloud-security
+/.github/workflows/                 @infraondemand/iod-platform @infraondemand/cloud-security
+/registry/catalog.json              @infraondemand/iod-platform @infraondemand/cloud-security

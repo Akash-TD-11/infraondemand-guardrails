@@ -1,0 +1,22 @@
+# The whole pipeline a business repo is allowed to have: it calls the platform workflow.
+name: infra
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  prod:
+    uses: infraondemand/platform-guardrails/.github/workflows/terraform-provision.yml@main
+    with:
+      cloud: aws
+      environment: prod
+      aws-account-id: "111122223333"
+      aws-region: eu-west-1
+    secrets:
+      IOD_REGISTRY_TOKEN: ${{ secrets.IOD_REGISTRY_TOKEN }}

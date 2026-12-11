@@ -1,0 +1,11 @@
+# Platform-wide checkov baseline for approved modules. Each skip needs a reason
+# and an owner. Module repos may not add skips; ask the platform team.
+compact: true
+quiet: true
+framework:
+  - terraform
+skip-check:
+  - CKV_AWS_144   # Cross-region replication: opt-in per data classification, not a baseline
+  - CKV2_AWS_62   # S3 event notifications: workload feature, not a security control
+  - CKV2_AWS_61   # Lifecycle rules: retention is decided per workload (module input)
+  - CKV_AWS_18    # S3 access logging: covered by org CloudTrail S3 data events

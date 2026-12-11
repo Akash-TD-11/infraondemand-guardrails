@@ -1,0 +1,72 @@
+# Layer 1 - Quality gate for approved modules.
+#
+# Every terraform-<provider>-<name> module repo calls this on PRs and on v* tags.
+# The private registry publishes from v* tags, and only the platform team can
+# create those tags (see guardrails/github). So no module version reaches
+# business teams without passing these checks.
+name: iod-module-ci
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.9.8"
+  TFLINT_VERSION: v0.66.0
+  CHECKOV_VERSION: "3.4.14"
+  PLATFORM_REPO: infraondemand/platform-guardrails
+  PLATFORM_REF: main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ env.PLATFORM_REF }}
+          path: .iod-platform
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Module contract
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: bash .iod-platform/pipeline/scripts/module-contract.sh . "$REPO_NAME" "$TAG"
+
+      - name: Format and validate
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Contract tests (mocked providers, no credentials)
+        run: terraform test
+
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids rate limits when fetching rulesets
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.iod-platform/pipeline/tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/.iod-platform/pipeline/tflint.hcl" --format compact
+
+      - name: Security scan (checkov)
+        run: |
+          python3 -m pip install --quiet "checkov==${CHECKOV_VERSION}"
+          checkov --directory . --config-file "$GITHUB_WORKSPACE/.iod-platform/pipeline/checkov.yaml" \
+            --skip-path .iod-platform --skip-path tests

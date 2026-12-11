@@ -1,0 +1,250 @@
+# Layer 2 - The one approved provisioning pipeline.
+#
+# Business repos call this reusable workflow; they cannot run their own. Cloud
+# roles trust only OIDC tokens whose `job_workflow_ref` is this file on main
+# (see guardrails/), so a forked or local workflow cannot get credentials.
+name: iod-terraform-provision
+
+on:
+  workflow_call:
+    inputs:
+      cloud:
+        description: aws | azure
+        type: string
+        required: true
+      environment:
+        description: GitHub environment (dev, test, prod). Apply is gated by its approvals.
+        type: string
+        required: true
+      working-directory:
+        type: string
+        default: .
+      aws-account-id:
+        type: string
+        default: ""
+      aws-region:
+        type: string
+        default: eu-west-1
+      azure-subscription-id:
+        type: string
+        default: ""
+      azure-team:
+        description: Team key from guardrails/azure (selects identities and state container).
+        type: string
+        default: ""
+      azure-plan-client-id:
+        type: string
+        default: ""
+      azure-apply-client-id:
+        type: string
+        default: ""
+    secrets:
+      IOD_REGISTRY_TOKEN:
+        description: Read-only token for the infraondemand private registry.
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VERSION: "1.9.8"
+  CONFTEST_VERSION: "0.56.0"
+  CONFTEST_SHA256: 620f41640d63bbde1646a108ce2816ba54c980466ceebb7e754dda2d508e8cd5
+  PLATFORM_REPO: infraondemand/platform-guardrails
+  PLATFORM_REF: main
+  REGISTRY_HOST: app.terraform.io
+  # Platform-owned state and identities; values are not secret.
+  AWS_STATE_BUCKET_PREFIX: iod-tfstate
+  AZURE_TENANT_ID: 00000000-0000-0000-0000-000000000000
+  AZURE_STATE_RG: rg-iod-tfstate
+  AZURE_STATE_ACCOUNT: stiodtfstate
+  # Recorded on every resource as iod-pipeline-run, and verified by policy.
+  TF_VAR_iod_pipeline_run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+
+jobs:
+  plan:
+    name: plan + policy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch platform policies
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ env.PLATFORM_REF }}
+          path: .iod-platform
+          persist-credentials: false
+
+      # Inputs come from business repos: pass them through env (never inline
+      # them into shell) and allow only safe characters, because later steps
+      # use them in role ARNs, backend keys and container names.
+      - name: Validate inputs
+        env:
+          CLOUD: ${{ inputs.cloud }}
+          IOD_ENV: ${{ inputs.environment }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          AWS_REGION: ${{ inputs.aws-region }}
+          AZ_SUB: ${{ inputs.azure-subscription-id }}
+          AZ_TEAM: ${{ inputs.azure-team }}
+          AZ_PLAN: ${{ inputs.azure-plan-client-id }}
+          AZ_APPLY: ${{ inputs.azure-apply-client-id }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          guid='^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
+          [[ "$IOD_ENV" =~ ^[a-z0-9-]{1,20}$ ]] || fail "environment must match [a-z0-9-]"
+          case "$CLOUD" in
+            aws)
+              [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || fail "aws-account-id must be 12 digits"
+              [[ "$AWS_REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || fail "aws-region is invalid" ;;
+            azure)
+              [[ "$AZ_SUB" =~ $guid && "$AZ_PLAN" =~ $guid && "$AZ_APPLY" =~ $guid ]] || fail "azure-subscription-id, azure-plan-client-id and azure-apply-client-id must be GUIDs"
+              [[ "$AZ_TEAM" =~ ^[a-z0-9-]{3,40}$ ]] || fail "azure-team must match [a-z0-9-]" ;;
+            *) fail "cloud must be aws or azure" ;;
+          esac
+
+      - name: Static checks
+        run: bash "$GITHUB_WORKSPACE/.iod-platform/pipeline/scripts/static-checks.sh" .
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          cli_config_credentials_hostname: ${{ env.REGISTRY_HOST }}
+          cli_config_credentials_token: ${{ secrets.IOD_REGISTRY_TOKEN }}
+          terraform_wrapper: false
+
+      - name: Cloud login (read-only plan identity)
+        if: inputs.cloud == 'aws'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::${{ inputs.aws-account-id }}:role/iod-terraform-plan
+          aws-region: ${{ inputs.aws-region }}
+          role-session-name: iod-plan-${{ github.run_id }}
+
+      - name: Cloud login (read-only plan identity)
+        if: inputs.cloud == 'azure'
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ inputs.azure-plan-client-id }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ inputs.azure-subscription-id }}
+
+      - name: Init
+        run: bash "$GITHUB_WORKSPACE/.iod-platform/pipeline/scripts/init.sh"
+        env:
+          CLOUD: ${{ inputs.cloud }}
+          IOD_ENV: ${{ inputs.environment }}
+          AZURE_TEAM: ${{ inputs.azure-team }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          AWS_REGION: ${{ inputs.aws-region }}
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ inputs.azure-plan-client-id }}
+          ARM_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+
+      - name: Plan
+        env:
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ inputs.azure-plan-client-id }}
+          ARM_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        run: |
+          terraform plan -input=false -lock-timeout=5m -out=tfplan
+          terraform show -json tfplan > plan.json
+
+      - name: Policy check (OPA)
+        run: |
+          # Pinned release, verified against a checksum we recorded. Mirror it internally if possible.
+          curl -fsSL -o /tmp/conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  /tmp/conftest.tgz" | sha256sum --check --strict
+          tar xzf /tmp/conftest.tgz -C /tmp conftest
+          printf '{"iod_run":{"pipeline_run":"%s"}}' "$TF_VAR_iod_pipeline_run" > /tmp/iod-run.json
+          /tmp/conftest test plan.json \
+            --policy "$GITHUB_WORKSPACE/.iod-platform/policy/terraform" \
+            --data "$GITHUB_WORKSPACE/.iod-platform/registry/catalog.json" \
+            --data /tmp/iod-run.json \
+            --namespace terraform.iod.modules \
+            --namespace terraform.iod.tags \
+            --output github
+
+      - name: Upload plan
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tfplan-${{ inputs.environment }}
+          path: |
+            ${{ inputs.working-directory }}/tfplan
+            ${{ inputs.working-directory }}/.terraform.lock.hcl
+          retention-days: 5
+
+  apply:
+    name: apply
+    needs: plan
+    # Only main can apply. Every other ref stops at plan + policy.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # The environment's required reviewers gate apply. Its name goes into the
+    # OIDC subject, which the apply identity's trust policy checks.
+    environment: ${{ inputs.environment }}
+    concurrency: iod-apply-${{ github.repository }}-${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ env.PLATFORM_REF }}
+          path: .iod-platform
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          cli_config_credentials_hostname: ${{ env.REGISTRY_HOST }}
+          cli_config_credentials_token: ${{ secrets.IOD_REGISTRY_TOKEN }}
+          terraform_wrapper: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tfplan-${{ inputs.environment }}
+          path: ${{ inputs.working-directory }}
+
+      - name: Cloud login (apply identity)
+        if: inputs.cloud == 'aws'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::${{ inputs.aws-account-id }}:role/iod-terraform-pipeline
+          aws-region: ${{ inputs.aws-region }}
+          role-session-name: iod-apply-${{ github.run_id }}
+
+      - name: Cloud login (apply identity)
+        if: inputs.cloud == 'azure'
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ inputs.azure-apply-client-id }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ inputs.azure-subscription-id }}
+
+      - name: Init + apply the reviewed plan
+        env:
+          CLOUD: ${{ inputs.cloud }}
+          IOD_ENV: ${{ inputs.environment }}
+          AZURE_TEAM: ${{ inputs.azure-team }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          AWS_REGION: ${{ inputs.aws-region }}
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ inputs.azure-apply-client-id }}
+          ARM_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.iod-platform/pipeline/scripts/init.sh"
+          terraform apply -input=false -lock-timeout=5m tfplan
