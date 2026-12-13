@@ -31,6 +31,8 @@ The suites were mutation-checked: deliberately giving the apply role `IAMFullAcc
 
 ## 2. End-to-end test cases (sandbox)
 
+**Local subset:** 15 of these cases (E2E-01, 02, 05, 10–19, 22, 63) also run without a cloud account, against a real `terraform plan`: `make e2e-local`. Results: [progress/E2E_RESULTS.md](progress/E2E_RESULTS.md). They still need a sandbox run before sign-off.
+
 **Setup:** sandbox OU with one AWS account, one Azure test subscription, a test GitHub repo `iod-e2e-infra` that calls the platform workflow, and environment `dev` with one required reviewer. Run as a normal developer (SSO user), not an admin.
 
 ### Positive path

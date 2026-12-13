@@ -5,13 +5,17 @@ TF_DIRS := registry guardrails/github guardrails/aws/org-scps guardrails/aws/pip
 TF_TEST_DIRS := registry guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
                 detection/aws/member detection/aws/central detection/azure modules/terraform-aws-s3-bucket
 
-.PHONY: test test-local policy-test lambda-test script-test tf-test module-test validate
+.PHONY: test test-local policy-test lambda-test script-test tf-test module-test validate e2e-local
 
 ## Everything (needs opa on PATH)
 test: policy-test test-local
 
 ## Everything except the OPA suite
 test-local: lambda-test script-test module-test tf-test validate
+
+## Local run of the 15 E2E cases that need no cloud (needs terraform + conftest)
+e2e-local:
+	python3 -I tests/e2e_local/run_e2e.py
 
 policy-test:
 	opa test policy/terraform -v

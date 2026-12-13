@@ -1,9 +1,10 @@
 # Changelog
 
-All work on 11 Dec 2026 (IST). Newest first. Times come from commits and test logs; `—` means the time was not recorded.
+Work on 11–13 Dec 2026 (IST). Newest first. Times come from commits and test logs; `—` means the time was not recorded.
 
 | Time | Change | Where |
 |------|--------|-------|
+| 13 Dec | Ran the 15 E2E cases that need no cloud (real `terraform plan` + conftest, pipeline scripts, workflow input validation): 17/17 pass. Mutation check: unblocking 1.4.1 made E2E-14 fail. Added `tests/e2e_local/run_e2e.py`, `make e2e-local`, `progress/E2E_RESULTS.md` | branch `chore/dependabot-terraform-fix` (not merged) |
 | — | Fixed Dependabot Terraform updates: rewrote one-line provider entries in 9 files, which Dependabot could not edit (`Content didn't change!` on azurerm). All tests re-run and passing | branch `chore/dependabot-terraform-fix` (not merged) |
 | — | Added this `progress/` folder | branch `chore/dependabot-terraform-fix` (not merged) |
 | 22:33 | Upgraded all 7 pinned Actions to Node 24 releases (checkout v7.0.1, setup-terraform v4.0.1, configure-aws-credentials v6.3.2, azure/login v3.1.0, upload-artifact v7.0.2, download-artifact v8.0.2, setup-tflint v6.3.2); grouped Dependabot updates. CI passed on PR and on `main` | PR #6, commit `8031de3` |

@@ -53,12 +53,12 @@ Everything is 🟡: built and unit-tested, but not deployed or end-to-end tested
 - ✅ All Actions on Node 24 releases; Dependabot groups updates weekly
 - 🟡 Dependabot Terraform updates fixed on branch `chore/dependabot-terraform-fix` (one-line provider blocks it could not edit); not yet merged
 - ❌ tflint and checkov have never run (only in module repos' CI)
-- ❌ 0 of 45 end-to-end cases run
+- 🟡 15 of 45 end-to-end cases run locally, all pass ([E2E_RESULTS.md](E2E_RESULTS.md)): real plan + conftest, no cloud. The 30 that need AWS, Azure or GitHub org accounts are not run
 
 ## Not done (needed before production)
 
 1. Replace placeholders: GitHub org `infraondemand`, registry host, Azure tenant ID, state account names
-2. Build a sandbox (AWS OU + account, Azure subscription, test repo) and run all 45 E2E cases
+2. Build a sandbox (AWS OU + account, Azure subscription, test repo) and run the 30 E2E cases that need real accounts (and repeat E2E-01 and 22 for real)
 3. Security and cloud platform team review of SCPs, permissions boundary and plan-role denies
 4. Write the real approved modules and publish them
 5. Define break-glass procedure, policy exception process, alert runbook and drift detection

@@ -40,7 +40,7 @@ Also passing: `terraform validate` on 9 folders, `terraform fmt -check`, module 
 
 ## Not yet run
 
-- 45 end-to-end sandbox cases (`TEST_CASES.md`): 0 run
+- End-to-end cases (`TEST_CASES.md`): 15 of 45 run locally on 13 Dec, 17/17 checks pass; see [E2E_RESULTS.md](E2E_RESULTS.md). 30 need real cloud accounts
 - tflint and checkov: run only in module repos' CI, which does not exist yet
 
 How to re-run: `brew install opa && make test`.
