@@ -1,6 +1,6 @@
 # Test results
 
-Latest run: **11 Dec 2026**, after the provider-block reformat. **101 / 101 pass, 0 fail.** Tools: Terraform 1.17.2, OPA 1.23.2, Python 3.13.12. All cloud providers mocked; no credentials used.
+Latest run: **14 Dec 2026** (previous: 11 Dec 2026, after the provider-block reformat). **101 / 101 pass, 0 fail.** Tools: Terraform 1.17.2, OPA 1.23.2, Python 3.13.12. All cloud providers mocked; no credentials used.
 
 | Suite | Cases | Result |
 |-------|-------|--------|
@@ -40,7 +40,7 @@ Also passing: `terraform validate` on 9 folders, `terraform fmt -check`, module 
 
 ## Not yet run
 
-- End-to-end cases (`TEST_CASES.md`): 15 of 45 run locally on 13 Dec, 17/17 checks pass; see [E2E_RESULTS.md](E2E_RESULTS.md). 30 need real cloud accounts
+- End-to-end cases (`TEST_CASES.md`): 15 of 45 run locally (13 Dec, re-run 14 Dec), 17/17 checks pass; see [E2E_RESULTS.md](E2E_RESULTS.md). 30 need real cloud accounts
 - tflint and checkov: run only in module repos' CI, which does not exist yet
 
 How to re-run: `brew install opa && make test`.
