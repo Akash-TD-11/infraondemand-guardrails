@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fast pre-plan checks on business-team Terraform. They fail early with a clear
-# message. The authoritative checks are the OPA policies run on the plan.
+# message. The authoritative checks are the pipeline policy
+# (policy/python-validator/iod_policy.py) run on the plan.
 set -euo pipefail
 
 dir="${1:-.}"

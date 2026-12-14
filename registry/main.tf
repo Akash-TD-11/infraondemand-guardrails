@@ -1,7 +1,7 @@
 # Layer 1 - Registry
 # Publishes every module in catalog.json to the infraondemand private registry.
 # catalog.json is the single source of truth: the same file is fed to the
-# pipeline policy (conftest --data), so "published" and "allowed" never drift.
+# pipeline policy (iod_policy.py --catalog), so "published" and "allowed" never drift.
 
 terraform {
   required_version = ">= 1.6"

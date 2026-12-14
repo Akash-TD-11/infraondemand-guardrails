@@ -5,16 +5,31 @@ TF_DIRS := registry guardrails/github guardrails/aws/org-scps guardrails/aws/pip
 TF_TEST_DIRS := registry guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
                 detection/aws/member detection/aws/central detection/azure modules/terraform-aws-s3-bucket
 
-.PHONY: test test-local policy-test lambda-test script-test tf-test module-test validate
+.PHONY: test test-local policy-test tfpolicy-test lambda-test script-test tf-test module-test validate e2e-local
 
-## Everything (needs opa on PATH)
+## Everything (python3 + terraform). Pipeline policy is the Python validator.
 test: policy-test test-local
 
-## Everything except the OPA suite
+## Everything except the pipeline policy suite
 test-local: lambda-test script-test module-test tf-test validate
 
+## Local run of the 15 E2E cases that need no cloud (needs terraform + python3)
+e2e-local:
+	python3 -I tests/e2e_local/run_e2e.py
+
 policy-test:
-	opa test policy/terraform -v
+	python3 -I policy/python-validator/tests/test_iod_policy.py
+	python3 -I policy/terraform-policy/tests/test_catalog_sync.py
+
+## Terraform Policy (HCP Terraform) suite; needs tfpolicy >= 0.5 and terraform >= 1.16
+## Module policies run at the setup stage (before init); resource policies at plan.
+TFPOLICY ?= tfpolicy
+TFP := policy/terraform-policy
+tfpolicy-test:
+	$(TFPOLICY) validate --policies=$(TFP)/policies/setup
+	$(TFPOLICY) validate --policies=$(TFP)/policies/plan
+	$(TFPOLICY) test --policies=$(TFP)/policies/setup --tests=$(TFP)/tests/setup --evaluation-stage=setup
+	$(TFPOLICY) test --policies=$(TFP)/policies/plan --tests=$(TFP)/tests/plan --evaluation-stage=plan
 
 lambda-test:
 	python3 -I detection/lambda/test_shadow_detector.py

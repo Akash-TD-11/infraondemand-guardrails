@@ -8,13 +8,17 @@ Two levels:
 ## 1. Automated tests
 
 ```bash
-make test         # everything (needs opa: brew install opa)
-make test-local   # everything except the OPA suite
+make test           # everything (python3 + terraform)
+make test-local     # everything except the pipeline policy suite
+make tfpolicy-test  # Terraform Policy mock tests (needs tfpolicy 0.5, terraform >= 1.16; CI job `tfpolicy`)
 ```
 
 | Suite | Command | File | Cases | What it proves |
 |-------|---------|------|-------|----------------|
-| Pipeline policy (OPA) | `make policy-test` | `policy/terraform/policy_test.rego` | 27 | Raw resources, public/git/forked/uncatalogued modules, unpinned/old/blocked versions, missing/spoofed tags, wrong pipeline run, null_resource/external are denied; compliant AWS and Azure plans, data sources, deletes, nested and `for_each` modules pass |
+| Pipeline policy (Python validator) | `make policy-test` | `policy/python-validator/tests/test_iod_policy.py` | 35 | Raw resources, public/git/forked/uncatalogued modules, unpinned/missing/old/blocked versions, missing/spoofed tags, wrong pipeline run, null_resource/external are denied; compliant AWS and Azure plans, data sources, deletes, nested and `for_each` modules pass; numeric semver; CLI exit codes and output formats |
+| Terraform Policy (setup stage) | `make tfpolicy-test` | `policy/terraform-policy/tests/setup/modules.policytest.hcl` | 11 | Registry, catalog, exact-pin, minimum and blocked version rules on module calls; nested modules skipped |
+| Terraform Policy (plan stage) | `make tfpolicy-test` | `policy/terraform-policy/tests/plan/resources.policytest.hcl` | 10 | Raw create/update denied, raw delete allowed, required tags, run tag, approved `iod-module` and exact `iod-module-version` tags; Azure and untaggable resources pass |
+| Terraform Policy catalog sync | `make policy-test` | `policy/terraform-policy/tests/test_catalog_sync.py` | 4 | The catalog copy in `policy/terraform-policy/policies/*.policy.hcl` matches `registry/catalog.json` |
 | Pre-plan static checks | `make script-test` | `tests/test_scripts.py` (`TC_ST_*`) | 11 | Team repo shape: no raw resources, registry-only modules, empty backend, no provisioners, no local modules |
 | Module contract | `make script-test` | `tests/test_scripts.py` (`TC_MC_*`) | 10 | Module naming, version = tag, tags via `local.tags`, IAM boundary/path, contract tests exist |
 | Backend init | `make script-test` | `tests/test_scripts.py` (`TC_IN_*`) | 4 | State key per repo+env, team container, OIDC auth, bad input fails |
@@ -30,6 +34,8 @@ make test-local   # everything except the OPA suite
 The suites were mutation-checked: deliberately giving the apply role `IAMFullAccess`, exempting the plan role from the SCP, or breaking the raw-resource check each made a test fail.
 
 ## 2. End-to-end test cases (sandbox)
+
+**Local subset:** 15 of these cases (E2E-01, 02, 05, 10–19, 22, 63) also run without a cloud account, against a real `terraform plan`: `make e2e-local`. Results: [progress/E2E_RESULTS.md](progress/E2E_RESULTS.md). They still need a sandbox run before sign-off.
 
 **Setup:** sandbox OU with one AWS account, one Azure test subscription, a test GitHub repo `iod-e2e-infra` that calls the platform workflow, and environment `dev` with one required reviewer. Run as a normal developer (SSO user), not an admin.
 
