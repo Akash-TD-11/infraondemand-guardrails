@@ -6,9 +6,9 @@ Legend: ✅ done · 🟡 done in code, not yet proven in a real environment · �
 
 | Requirement (from the epic) | How it is met | Status |
 |---|---|---|
-| Provision only through approved modules from the infraondemand private registry | Catalog + registry publishing; OPA policy denies any other module source, uncatalogued modules and raw resources | 🟡 |
-| Stop raw resources | Static check + OPA policy (create/update denied, delete allowed for migration) | 🟡 |
-| Stop public or forked modules | Static check + OPA policy on module source | 🟡 |
+| Provision only through approved modules from the infraondemand private registry | Catalog + registry publishing; pipeline policy (Python validator) denies any other module source, uncatalogued modules and raw resources | 🟡 |
+| Stop raw resources | Static check + pipeline policy (Python validator) (create/update denied, delete allowed for migration) | 🟡 |
+| Stop public or forked modules | Static check + pipeline policy (Python validator) on module source | 🟡 |
 | Stop local applies | Cloud roles trust only the approved workflow on `main`; state readable only by pipeline identities | 🟡 |
 | Stop console-created resources | AWS SCP (only pipeline role may provision); Azure RBAC (people get Reader) | 🟡 |
 | Security baseline enforced | Modules secure by default; module CI (contract, tests, tflint, checkov) gates releases | 🟡 |
@@ -31,7 +31,7 @@ Everything is 🟡: built and unit-tested, but not deployed or end-to-end tested
 - ✅ `.github/workflows/terraform-provision.yml`: the one approved pipeline (plan → policy → gated apply)
 - ✅ `policy/terraform/*.rego`: module and tag policies (27 tests)
 - ✅ `pipeline/scripts/static-checks.sh`, `init.sh`: pre-plan checks, platform-owned backend
-- ✅ Input validation against script injection; Actions pinned to SHAs; conftest checksum verified
+- ✅ Input validation against script injection; Actions pinned to SHAs; no third-party policy binary in the pipeline
 - ❌ Never run against a real team repo
 
 ### Layer 3: Cloud guardrails
@@ -53,7 +53,7 @@ Everything is 🟡: built and unit-tested, but not deployed or end-to-end tested
 - ✅ All Actions on Node 24 releases; Dependabot groups updates weekly
 - 🟡 Dependabot Terraform updates fixed on branch `chore/dependabot-terraform-fix` (one-line provider blocks it could not edit); not yet merged
 - ❌ tflint and checkov have never run (only in module repos' CI)
-- 🟡 15 of 45 end-to-end cases run locally, all pass ([E2E_RESULTS.md](E2E_RESULTS.md)): real plan + conftest, no cloud. The 30 that need AWS, Azure or GitHub org accounts are not run
+- 🟡 15 of 45 end-to-end cases run locally, all pass ([E2E_RESULTS.md](E2E_RESULTS.md)): real plan + Python policy validator, no cloud. The 30 that need AWS, Azure or GitHub org accounts are not run
 
 ## Not done (needed before production)
 

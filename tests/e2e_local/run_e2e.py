@@ -1,13 +1,13 @@
 """Local run of the end-to-end cases in TEST_CASES.md that need no cloud account.
 
 Each case runs the same steps the pipeline runs (input validation, static checks,
-terraform plan + show -json, conftest with the real catalog), on a throwaway team
+terraform plan + show -json, the Python policy validator with the real catalog), on a throwaway team
 repo. The plan is real: it comes from the reference module with a fake-credential
 AWS provider (nothing is created; plan makes no AWS calls for new resources).
 The module source is local, so after `terraform show -json` the harness writes the
 registry source/version into the plan JSON, which is what a registry install shows.
 
-Needs: terraform, conftest (or opa), bash. Downloads the hashicorp/aws provider once.
+Needs: terraform, python3, bash. Downloads the hashicorp/aws provider once.
 Run:   python3 -I tests/e2e_local/run_e2e.py [report.md]
 """
 
@@ -22,7 +22,7 @@ import textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPTS = os.path.join(ROOT, "pipeline", "scripts")
-POLICY = os.path.join(ROOT, "policy", "terraform")
+VALIDATOR = os.path.join(ROOT, "policy", "python-validator", "iod_policy.py")
 CATALOG = os.path.join(ROOT, "registry", "catalog.json")
 MODULE = os.path.join(ROOT, "modules", "terraform-aws-s3-bucket")
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "terraform-provision.yml")
@@ -117,7 +117,7 @@ def static_case(case, title, extra, expect_msg):
         shutil.rmtree(d)
 
 
-# ---------- real plan + conftest ----------
+# ---------- real plan + Python policy validator ----------
 
 class Plan:
     """One terraform workspace; reused across cases (init is the slow part)."""
@@ -152,16 +152,14 @@ class Plan:
             call["source"], call["version_constraint"] = source, version
         return p
 
-    def conftest(self, plan, pipeline_run=RUN_42):
-        pj, rj = os.path.join(self.dir, "plan.json"), os.path.join(self.dir, "iod-run.json")
+    def policy(self, plan, pipeline_run=RUN_42):
+        pj = os.path.join(self.dir, "plan.json")
         json.dump(plan, open(pj, "w"))
-        json.dump({"iod_run": {"pipeline_run": pipeline_run}}, open(rj, "w"))
-        return sh(["conftest", "test", pj, "--policy", POLICY, "--data", CATALOG, "--data", rj,
-                   "--namespace", "terraform.iod.modules", "--namespace", "terraform.iod.tags", "--no-color"])
+        return sh([sys.executable, "-I", VALIDATOR, pj, "--catalog", CATALOG, "--pipeline-run", pipeline_run])
 
 
 def policy_case(tf, case, title, plan, expect_msg, pipeline_run=RUN_42):
-    code, out = tf.conftest(plan, pipeline_run)
+    code, out = tf.policy(plan, pipeline_run)
     ok = code != 0 and expect_msg in out
     record(case, title, f"policy fails: \"{expect_msg}\"", ok, f"exit {code}: {first_error(out, expect_msg)}")
 
@@ -184,7 +182,7 @@ def workflow_step_script(step_name):
 
 def main():
     report = sys.argv[1] if len(sys.argv) > 1 else None
-    for tool in ("terraform", "conftest", "bash"):
+    for tool in ("terraform", "bash"):
         if not shutil.which(tool):
             raise SystemExit(f"{tool} not on PATH")
 
@@ -196,10 +194,10 @@ def main():
         sc, so = sh(["bash", os.path.join(SCRIPTS, "static-checks.sh"), d])
         shutil.rmtree(d)
         good = tf.plan(RUN_42)
-        pc, po = tf.conftest(good)
+        pc, po = tf.policy(good)
         n = len(good["resource_changes"])
         record("E2E-01", "Approved module, AWS (plan stage)", "static checks + policy pass",
-               sc == 0 and pc == 0, f"static exit {sc}; real plan of {n} resources; conftest exit {pc}: {po.splitlines()[-1]}")
+               sc == 0 and pc == 0, f"static exit {sc}; real plan of {n} resources; policy exit {pc}: {po.splitlines()[-1]}")
 
         # E2E-02: provenance tags on the planned bucket
         want = {"iod-module": "s3-bucket/aws", "iod-module-version": "1.5.0", "iod-pipeline-run": RUN_42,
@@ -216,10 +214,10 @@ def main():
                                 "instances": [{"schema_version": 0, "attributes": {"id": "legacy-bucket", "bucket": "legacy-bucket"}}]}]}
         mig = tf.plan(RUN_42, state=state)
         acts = {r["address"]: r["change"]["actions"] for r in mig["resource_changes"]}
-        pc, po = tf.conftest(mig)
+        pc, po = tf.policy(mig)
         record("E2E-05", "Migrate raw resource (delete allowed)", "policy allows the delete of the raw resource",
                acts.get("aws_s3_bucket.legacy") == ["delete"] and pc == 0,
-               f"aws_s3_bucket.legacy {acts.get('aws_s3_bucket.legacy')}; conftest exit {pc}")
+               f"aws_s3_bucket.legacy {acts.get('aws_s3_bucket.legacy')}; policy exit {pc}")
 
         # Layer 2: static checks
         static_case("E2E-10", "Raw resource", 'resource "aws_s3_bucket" "x" {}\n', "raw 'resource' blocks are not allowed")
@@ -283,13 +281,12 @@ def main():
     print(f"\n{passed}/{len(results)} passed")
     if report:
         _, tfv = sh(["terraform", "version"])
-        _, cv = sh(["conftest", "--version"])
         with open(report, "w") as f:
             f.write("| Case | Scenario | Expected | Result | Evidence |\n|---|---|---|---|---|\n")
             for c, t, e, r, ev in results:
                 ev = ev.replace("|", "\\|").replace("\n", " ")
                 f.write(f"| {c} | {t} | {e} | **{r}** | `{ev[:300]}` |\n")
-            f.write(f"\n{passed}/{len(results)} passed. Tools: {tfv.splitlines()[0]}; {cv.splitlines()[0]}\n")
+            f.write(f"\n{passed}/{len(results)} passed. Tools: {tfv.splitlines()[0]}; Python {sys.version.split()[0]}\n")
     sys.exit(0 if passed == len(results) else 1)
 
 
