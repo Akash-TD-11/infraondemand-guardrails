@@ -1,0 +1,49 @@
+# Module quality gate. Copy to bitbucket-pipelines.yml in every
+# terraform-<provider>-<name> module repo. The HCP registry publishes a version
+# when a v* tag is pushed, and only the platform group can write to module repos
+# (guardrails/bitbucket), so no version reaches business teams unchecked.
+#
+# Needs secured workspace variable IOD_PLATFORM_TOKEN: a repository access token
+# for platform-guardrails with repository:read.
+image: python:3.13-slim
+
+definitions:
+  steps:
+    - step: &verify
+        name: verify
+        script:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip git ca-certificates >/dev/null
+          - git clone --depth 1 --branch main "https://x-token-auth:${IOD_PLATFORM_TOKEN}@bitbucket.org/${BITBUCKET_WORKSPACE}/platform-guardrails.git" .iod-platform
+          - bash .iod-platform/pipeline/bitbucket/install-tools.sh terraform
+          - bash .iod-platform/pipeline/scripts/module-contract.sh . "$BITBUCKET_REPO_SLUG" "${BITBUCKET_TAG:-}"
+          - terraform fmt -check -recursive
+          - terraform init -backend=false -input=false
+          - terraform validate
+          - terraform test # contract tests, mocked providers
+        artifacts:
+          - .iod-platform/**
+    - step: &tflint
+        name: tflint
+        image: ghcr.io/terraform-linters/tflint:v0.66.0
+        script:
+          - tflint --init --config "$BITBUCKET_CLONE_DIR/.iod-platform/pipeline/tflint.hcl"
+          - tflint --config "$BITBUCKET_CLONE_DIR/.iod-platform/pipeline/tflint.hcl" --format compact
+    - step: &checkov
+        name: checkov
+        script:
+          - pip install --quiet "checkov==3.4.14"
+          - checkov --directory . --config-file .iod-platform/pipeline/checkov.yaml --skip-path .iod-platform --skip-path tests
+
+pipelines:
+  pull-requests:
+    "**":
+      - step: *verify
+      - parallel:
+          - step: *tflint
+          - step: *checkov
+  tags:
+    "v*":
+      - step: *verify
+      - parallel:
+          - step: *tflint
+          - step: *checkov

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Fast pre-plan checks on business-team Terraform. They fail early with a clear
-# message. The authoritative checks are the pipeline policy
-# (policy/python-validator/iod_policy.py) run on the plan.
+# Fast checks on business-team Terraform, run by the team repo's Bitbucket
+# pull-request pipeline (pipeline/bitbucket/team-pipelines.yml). They fail early
+# with a clear message, and catch what Terraform Policy cannot see (provisioners,
+# the external data source). The authoritative checks are the Terraform Policy
+# sets HCP Terraform runs on every plan.
 set -euo pipefail
 
 dir="${1:-.}"
 prefix="${IOD_REGISTRY_PREFIX:-app.terraform.io/infraondemand/}"
 fail=0
 
-err() { echo "::error file=$1::$2"; fail=1; }
+err() { echo "ERROR: $1: $2"; fail=1; }
 
 shopt -s nullglob
 for f in "$dir"/*.tf; do
@@ -24,9 +26,10 @@ for f in "$dir"/*.tf; do
   if grep -nE 'local-exec|remote-exec|data\s+"external"' "$f" >/dev/null; then
     err "$f" "provisioners and the external data source are not allowed"
   fi
-  # Backend settings come from the pipeline only. Teams declare an empty block.
-  if awk '/backend[[:space:]]+"/{ if ($0 !~ /}/) b=1; next } b&&/}/{b=0} b&&/=/{found=1} END{exit !found}' "$f"; then
-    err "$f" "backend must be an empty block (e.g. backend \"s3\" {}); the pipeline supplies its configuration"
+  # State belongs to the HCP Terraform workspace. A backend or cloud block
+  # would point local runs somewhere else.
+  if grep -nE '^[[:space:]]*(backend[[:space:]]+"|cloud[[:space:]]*\{)' "$f" >/dev/null; then
+    err "$f" "backend and cloud blocks are not allowed; the HCP Terraform workspace owns state"
   fi
 done
 

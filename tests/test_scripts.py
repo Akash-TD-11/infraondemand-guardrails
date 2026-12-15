@@ -13,7 +13,6 @@ REF_MODULE = os.path.join(ROOT, "modules", "terraform-aws-s3-bucket")
 
 GOOD_ROOT = """
 terraform {
-  backend "s3" {}
   required_providers {
     aws = { source = "hashicorp/aws", version = "~> 5.0" }
   }
@@ -93,11 +92,17 @@ class StaticChecksTest(TempDirTest):
         code, out = self.check()
         self.assertEqual(code, 1)
 
-    def test_TC_ST_08_backend_with_settings_rejected(self):
-        self.write("main.tf", GOOD_ROOT.replace('backend "s3" {}', 'backend "s3" {\n    bucket = "my-own"\n  }'))
+    def test_TC_ST_08_backend_block_rejected(self):
+        self.write("main.tf", GOOD_ROOT.replace("terraform {", 'terraform {\n  backend "s3" {}'))
         code, out = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("backend must be an empty block", out)
+        self.assertIn("backend and cloud blocks are not allowed", out)
+
+    def test_TC_ST_08b_cloud_block_rejected(self):
+        self.write("main.tf", GOOD_ROOT.replace("terraform {", 'terraform {\n  cloud {\n    organization = "mine"\n  }'))
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("backend and cloud blocks are not allowed", out)
 
     def test_TC_ST_09_nested_local_module_rejected(self):
         self.write("main.tf", GOOD_ROOT)
@@ -194,49 +199,6 @@ class ModuleContractTest(TempDirTest):
         code, out = self.contract()
         self.assertEqual(code, 1)
         self.assertIn("X.Y.Z", out)
-
-
-class InitScriptTest(TempDirTest):
-    """pipeline/scripts/init.sh: platform-owned backend configuration."""
-
-    def init(self, **env):
-        # Fake terraform that records its arguments instead of running.
-        fake = os.path.join(self.dir, "bin")
-        os.makedirs(fake)
-        log = os.path.join(self.dir, "args")
-        with open(os.path.join(fake, "terraform"), "w") as f:
-            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n')
-        os.chmod(os.path.join(fake, "terraform"), 0o755)
-        base = {"PATH": fake + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "infraondemand/payments-infra", "IOD_ENV": "prod"}
-        code, out = run("init.sh", env={**base, **env})
-        args = []
-        if os.path.exists(log):
-            with open(log) as f:
-                args = f.read().splitlines()
-        return code, out, args
-
-    def test_TC_IN_01_aws_backend_keyed_by_repo_and_env(self):
-        code, out, args = self.init(CLOUD="aws", AWS_STATE_BUCKET_PREFIX="iod-tfstate", AWS_ACCOUNT_ID="111122223333", AWS_REGION="eu-west-1")
-        self.assertEqual(code, 0, out)
-        self.assertIn("-backend-config=bucket=iod-tfstate-111122223333", args)
-        self.assertIn("-backend-config=key=infraondemand/payments-infra/prod/terraform.tfstate", args)
-        self.assertIn("-backend-config=use_lockfile=true", args)
-
-    def test_TC_IN_02_azure_backend_uses_team_container_and_oidc(self):
-        code, out, args = self.init(CLOUD="azure", AZURE_STATE_RG="rg", AZURE_STATE_ACCOUNT="st", AZURE_TEAM="payments",
-                                    AZURE_TENANT_ID="t", ARM_CLIENT_ID="c", ARM_SUBSCRIPTION_ID="s")
-        self.assertEqual(code, 0, out)
-        self.assertIn("-backend-config=container_name=tfstate-payments", args)
-        self.assertIn("-backend-config=use_oidc=true", args)
-        self.assertIn("-backend-config=use_azuread_auth=true", args)
-
-    def test_TC_IN_03_unknown_cloud_fails(self):
-        code, _, _ = self.init(CLOUD="gcp")
-        self.assertNotEqual(code, 0)
-
-    def test_TC_IN_04_missing_environment_fails(self):
-        code, _, _ = self.init(CLOUD="aws", IOD_ENV="")
-        self.assertNotEqual(code, 0)
 
 
 if __name__ == "__main__":

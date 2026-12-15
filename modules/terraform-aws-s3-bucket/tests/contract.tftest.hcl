@@ -5,7 +5,7 @@ mock_provider "aws" {}
 variables {
   name = "acme-contract-test"
   iod = {
-    pipeline_run = "https://github.com/infraondemand/x/actions/runs/1/attempts/1"
+    pipeline_run = "hcp/infraondemand/payments-prod"
     owner        = "platform"
     cost_center  = "cc-0000"
     environment  = "dev"

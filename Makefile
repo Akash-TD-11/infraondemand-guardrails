@@ -1,17 +1,17 @@
-TF_DIRS := registry guardrails/github guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
+TF_DIRS := registry guardrails/hcp guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
            detection/aws/member detection/aws/central detection/azure modules/terraform-aws-s3-bucket
 
 # Folders with tests/*.tftest.hcl (mocked providers, no cloud credentials)
-TF_TEST_DIRS := registry guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
+TF_TEST_DIRS := registry guardrails/hcp guardrails/aws/org-scps guardrails/aws/pipeline-roles guardrails/azure \
                 detection/aws/member detection/aws/central detection/azure modules/terraform-aws-s3-bucket
 
-.PHONY: test test-local policy-test tfpolicy-test lambda-test script-test tf-test module-test validate e2e-local
+.PHONY: test test-local policy-test tfpolicy-test bitbucket-test lambda-test script-test tf-test module-test validate e2e-local
 
 ## Everything (python3 + terraform). Pipeline policy is the Python validator.
 test: policy-test test-local
 
 ## Everything except the pipeline policy suite
-test-local: lambda-test script-test module-test tf-test validate
+test-local: lambda-test script-test bitbucket-test module-test tf-test validate
 
 ## Local run of the 15 E2E cases that need no cloud (needs terraform + python3)
 e2e-local:
@@ -33,6 +33,9 @@ tfpolicy-test:
 
 lambda-test:
 	python3 -I detection/lambda/test_shadow_detector.py
+
+bitbucket-test:
+	python3 -I guardrails/bitbucket/test_repo_settings.py
 
 script-test:
 	python3 -I tests/test_scripts.py

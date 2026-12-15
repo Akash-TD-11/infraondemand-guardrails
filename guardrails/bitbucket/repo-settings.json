@@ -1,0 +1,23 @@
+{
+  "workspace": "infraondemand",
+  "platform_group": "iod-platform",
+  "platform_repo": {
+    "slug": "platform-guardrails",
+    "branch": "main",
+    "approvals": 2,
+    "default_reviewer_approvals": 1,
+    "default_reviewers": []
+  },
+  "module_repos": {
+    "from_catalog": "registry/catalog.json",
+    "branch": "main",
+    "approvals": 1,
+    "default_reviewer_approvals": 1,
+    "default_reviewers": []
+  },
+  "team_repos": {
+    "slugs": ["payments-infra", "orders-infra"],
+    "branches": ["main"],
+    "approvals": 1
+  }
+}

@@ -1,12 +1,13 @@
 # Layer 3 - Azure cloud guardrails (deploy with platform admin rights).
 #
 # - Per team: a plan identity (Reader) and an apply identity (Contributor on the
-#   team's subscriptions only), federated to the approved GitHub workflow.
-# - Humans get Reader. Only the pipeline can write, so the portal and local
-#   applies cannot create resources.
+#   team's subscriptions only), federated to the team's HCP Terraform workspaces:
+#   the plan identity trusts only the plan phase, the apply identity only the
+#   apply phase (see guardrails/hcp).
+# - Humans get Reader. Only HCP Terraform runs can write, so the portal and
+#   local applies cannot create resources.
 # - Azure Policy denies resources without provenance and cost tags.
-# - Terraform state lives in a storage account with key auth disabled; each
-#   team's container is reachable only by that team's pipeline identities.
+# - Terraform state lives in HCP Terraform.
 
 terraform {
   required_version = ">= 1.6"
@@ -32,47 +33,45 @@ variable "management_group_id" {
   description = "Resource ID of the management group above all business subscriptions."
   type        = string
 }
-variable "location" {
+variable "hcp_hostname" {
   type    = string
-  default = "westeurope"
+  default = "app.terraform.io"
 }
-variable "github_org" {
+variable "tfe_organization" {
   type    = string
   default = "infraondemand"
-}
-variable "approved_workflow" {
-  type    = string
-  default = "infraondemand/platform-guardrails/.github/workflows/terraform-provision.yml@refs/heads/main"
-}
-variable "environments" {
-  type    = list(string)
-  default = ["dev", "test", "prod"]
 }
 variable "required_tags" {
   type    = list(string)
   default = ["iod-module", "iod-module-version", "iod-pipeline-run", "owner", "cost-center", "environment"]
 }
 variable "teams" {
-  description = "Business teams. Max ~6 repos per team, because each app has a 20-credential limit."
+  description = "Business teams. workspaces = the team's HCP workspace names (project iod-<team>). Max 20 per team: each app has a 20-credential limit."
   type = map(object({
-    repos                  = list(string)
+    workspaces             = list(string)
     subscription_ids       = list(string)
     reader_group_object_id = string
   }))
+  validation {
+    condition     = alltrue([for t in values(var.teams) : length(t.workspaces) > 0 && length(t.workspaces) <= 20])
+    error_message = "Each team needs 1-20 workspaces (Entra ID allows 20 federated credentials per app)."
+  }
 }
 
 locals {
-  issuer   = "https://token.actions.githubusercontent.com"
-  audience = "api://AzureADTokenExchange"
+  issuer   = "https://${var.hcp_hostname}"
+  audience = "api://AzureADTokenExchange" # HCP Terraform's default for Azure
 
-  plan_creds = merge([for team, t in var.teams : {
-    for pair in setproduct(t.repos, ["pull_request", "ref:refs/heads/main"]) :
-    "${team}/${pair[0]}/${pair[1]}" => { team = team, subject = "repo:${var.github_org}/${pair[0]}:${pair[1]}:job_workflow_ref:${var.approved_workflow}" }
+  subject = { for team, t in var.teams : team => {
+    for ws in t.workspaces : ws => "organization:${var.tfe_organization}:project:iod-${team}:workspace:${ws}"
+  } }
+
+  plan_creds = merge([for team, subs in local.subject : {
+    for ws, sub in subs : "${team}/${ws}/plan" => { team = team, subject = "${sub}:run_phase:plan" }
   }]...)
 
-  apply_creds = merge([for team, t in var.teams : {
-    for pair in setproduct(t.repos, var.environments) :
-    "${team}/${pair[0]}/${pair[1]}" => { team = team, subject = "repo:${var.github_org}/${pair[0]}:environment:${pair[1]}:job_workflow_ref:${var.approved_workflow}" }
+  apply_creds = merge([for team, subs in local.subject : {
+    for ws, sub in subs : "${team}/${ws}/apply" => { team = team, subject = "${sub}:run_phase:apply" }
   }]...)
 
   team_subs = merge([for team, t in var.teams : {
@@ -184,55 +183,12 @@ resource "azurerm_management_group_policy_assignment" "require_tags" {
   }
 }
 
-# ---------------- Terraform state ----------------
-
-resource "azurerm_resource_group" "state" {
-  name     = "rg-iod-tfstate"
-  location = var.location
-}
-
-resource "azurerm_storage_account" "state" {
-  name                            = "stiodtfstate"
-  resource_group_name             = azurerm_resource_group.state.name
-  location                        = azurerm_resource_group.state.location
-  account_tier                    = "Standard"
-  account_replication_type        = "GRS"
-  min_tls_version                 = "TLS1_2"
-  shared_access_key_enabled       = false # Entra ID only: no account keys to leak
-  allow_nested_items_to_be_public = false
-  blob_properties {
-    versioning_enabled = true
-    delete_retention_policy { days = 30 }
-  }
-}
-
-resource "azurerm_storage_container" "state" {
-  for_each           = var.teams
-  name               = "tfstate-${each.key}"
-  storage_account_id = azurerm_storage_account.state.id
-}
-
-resource "azurerm_role_assignment" "state_plan" {
-  for_each             = var.teams
-  scope                = azurerm_storage_container.state[each.key].id
-  role_definition_name = "Storage Blob Data Contributor" # plan must take the blob lease lock
-  principal_id         = azuread_service_principal.plan[each.key].object_id
-}
-
-resource "azurerm_role_assignment" "state_apply" {
-  for_each             = var.teams
-  scope                = azurerm_storage_container.state[each.key].id
-  role_definition_name = "Storage Blob Data Contributor"
-  principal_id         = azuread_service_principal.apply[each.key].object_id
-}
-
 output "team_identities" {
-  description = "Values for the business repo's workflow inputs."
+  description = "Plan/apply client IDs per team. Feed them to guardrails/hcp (teams.<team>.environments.<env>.azure_*_client_id)."
   value = {
     for team, _ in var.teams : team => {
-      azure-team            = team
-      azure-plan-client-id  = azuread_application.plan[team].client_id
-      azure-apply-client-id = azuread_application.apply[team].client_id
+      azure_plan_client_id  = azuread_application.plan[team].client_id
+      azure_apply_client_id = azuread_application.apply[team].client_id
     }
   }
 }

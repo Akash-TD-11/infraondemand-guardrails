@@ -1,9 +1,10 @@
 # Changelog
 
-Work on 11–14 Dec 2026 (IST). Newest first. Times come from commits and test logs; `—` means the time was not recorded.
+Work on 11–15 Dec 2026 (IST). Newest first. Times come from commits and test logs; `—` means the time was not recorded.
 
 | Time | Change | Where |
 |------|--------|-------|
+| 15 Dec | Moved from GitHub Actions to Bitbucket Cloud + HCP Terraform: added `guardrails/hcp` (workspaces, team access, dynamic credentials, Terraform Policy sets) and `guardrails/bitbucket` (repo restrictions via REST API); AWS/Azure trust switched to HCP workload identity by run phase, state buckets removed; run-tag policy now checks the running workspace; Bitbucket pipelines replace `.github/`; `init.sh` removed. `make test` 131/131, `make tfpolicy-test` 23/23, `make e2e-local` 16/16. Not yet run in Bitbucket or HCP | branch `feat/bitbucket-hcp` (not merged) |
 | 14 Dec | Team dropped OPA. Replaced `policy/terraform/*.rego` with a Python validator (`policy/python-validator/`, runs in the pipeline, 35 tests) and HashiCorp Terraform Policy files for HCP Terraform (`policy/terraform-policy/`, catalog-sync test). Workflow, CI, Makefile and E2E runner switched off conftest/opa. `make test` and `make e2e-local` (17/17) pass. Ran `tfpolicy` 0.5.0: fixed functions it lacks (`lookup`, `coalesce`), non-short-circuit `||`, `meta.type` (resources only have `module_path`/`operation`); split policies and tests into setup/plan stages; 21/21 pass; mutation check (unblock 1.4.1, drop run-tag check, allow raw) caught by the matching test each time. Added CI job `tfpolicy` | branch `feat/replace-opa` (not merged) |
 | 13 Dec | Ran the 15 E2E cases that need no cloud (real `terraform plan` + conftest, pipeline scripts, workflow input validation): 17/17 pass. Mutation check: unblocking 1.4.1 made E2E-14 fail. Added `tests/e2e_local/run_e2e.py`, `make e2e-local`, `progress/E2E_RESULTS.md` | branch `chore/dependabot-terraform-fix` (not merged) |
 | — | Fixed Dependabot Terraform updates: rewrote one-line provider entries in 9 files, which Dependabot could not edit (`Content didn't change!` on azurerm). All tests re-run and passing | branch `chore/dependabot-terraform-fix` (not merged) |
