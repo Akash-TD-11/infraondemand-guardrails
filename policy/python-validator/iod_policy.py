@@ -14,7 +14,8 @@ Reads `terraform show -json tfplan` and registry/catalog.json and checks:
   tags
     7. Every taggable resource being created/updated has all required tags.
     8. iod-pipeline-run equals this pipeline's run (only when --pipeline-run is given).
-    9. iod-module / iod-module-version match the root module call that created the resource.
+    9. iod-module / iod-module-version match the root module call that created the resource
+       (pinned registry calls only; other calls are already denied by rules 3-5).
 
 Standard library only, so the pipeline needs nothing beyond python3.
 
@@ -147,12 +148,13 @@ def check_tags(plan: dict, catalog: dict, pipeline_run: str | None) -> list[str]
         if pipeline_run is not None and "iod-pipeline-run" in tags and tags["iod-pipeline-run"] != pipeline_run:
             errors.append(f"{addr}: iod-pipeline-run is '{tags['iod-pipeline-run']}' but this run is '{pipeline_run}'")
 
-        # 9. module tags must match the root module call
+        # 9. module tags must match the root module call. Only for pinned
+        #    registry calls: anything else is already denied by the module rules.
         call = calls.get(_root_call(rc.get("module_address")) or "")
-        if call is None:
+        if call is None or not (call.get("source") or "").startswith(prefix) or not _pinned(call):
             continue
-        source = call.get("source") or ""
-        expected_module = source[len(prefix):] if source.startswith(prefix) else source
+        source = call["source"]
+        expected_module = source[len(prefix):]
         if "iod-module" in tags and tags["iod-module"] != expected_module:
             errors.append(f"{addr}: iod-module tag '{tags['iod-module']}' does not match module source '{expected_module}'")
         expected_version = _version_of(call)

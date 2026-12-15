@@ -180,6 +180,14 @@ class PolicyTest(unittest.TestCase):
         t = {k: v for k, v in GOOD_TAGS.items() if k != "iod-module"}
         self.assertDenied(plan(tags=t, actions=("update",)), "missing required tags")
 
+    def test_denied_module_gives_one_clear_reason(self):
+        # Unpinned or non-registry calls are denied by the module rules; no extra tag noise.
+        for src, ver, want in [(REG + "s3-bucket/aws", "~> 1.5", "must be pinned"),
+                               ("terraform-aws-modules/s3-bucket/aws", "4.1.0", "not the infraondemand registry")]:
+            errs = self.all_denies(plan(source=src, version=ver))
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn(want, errs[0])
+
     def test_azure_resource_without_tags_all_passes(self):
         tags = tags_with(iod_module="storage-account/azurerm", iod_module_version="1.2.0")
         catalog = dict(CATALOG, approved_modules={"storage-account/azurerm": {"min_version": "1.2.0", "blocked_versions": []}})
