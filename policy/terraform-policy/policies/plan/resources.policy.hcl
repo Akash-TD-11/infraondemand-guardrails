@@ -14,12 +14,13 @@ policy {
   }
 }
 
-# The run URL the pipeline stamps into iod-pipeline-run. Empty skips the check,
-# so teams can evaluate locally. Set it per run with
-# TFPOLICY_INPUT_pipeline_run or --input "pipeline_run=<url>".
-input "pipeline_run" {
+# HCP Terraform organization, set as a policy set parameter by guardrails/hcp.
+# Every resource must carry iod-pipeline-run = "hcp/<organization>/<workspace>"
+# of the workspace that is running (read from its iod-workspace tag), so a team
+# cannot stamp another workspace's provenance. Empty skips the check.
+input "organization" {
   type        = string
-  description = "URL of this pipeline run; empty to skip the run-tag check"
+  description = "HCP Terraform organization; empty to skip the run-tag check"
   default     = ""
 }
 
@@ -57,6 +58,8 @@ resource_policy "*" "provenance_tags" {
     run_tag     = core::try(local.tags["iod-pipeline-run"], "")
     module_tag  = core::try(local.tags["iod-module"], "")
     version_tag = core::try(local.tags["iod-module-version"], "")
+    workspace   = core::try(meta.tfe_workspace.tags["iod-workspace"], "")
+    expected    = "hcp/${input.organization}/${local.workspace}"
   }
 
   enforce {
@@ -65,8 +68,8 @@ resource_policy "*" "provenance_tags" {
   }
 
   enforce {
-    condition     = input.pipeline_run == "" || local.run_tag == "" || local.run_tag == input.pipeline_run
-    error_message = "resource in module.${meta.module_path}: iod-pipeline-run is '${local.run_tag}' but this run is '${input.pipeline_run}'"
+    condition     = input.organization == "" || local.workspace == "" || local.run_tag == "" || local.run_tag == local.expected
+    error_message = "resource in module.${meta.module_path}: iod-pipeline-run is '${local.run_tag}' but this workspace is '${local.expected}'"
   }
 
   # A resource policy cannot see its module call's source, so it cannot prove

@@ -1,8 +1,8 @@
 """Local run of the end-to-end cases in TEST_CASES.md that need no cloud account.
 
-Each case runs the same steps the pipeline runs (input validation, static checks,
-terraform plan + show -json, the Python policy validator with the real catalog), on a throwaway team
-repo. The plan is real: it comes from the reference module with a fake-credential
+Each case runs the platform's own checks (the team repo's Bitbucket static checks,
+terraform plan + show -json, the Python policy validator with the real catalog,
+the HCP workspace configuration), on a throwaway team repo. The plan is real: it comes from the reference module with a fake-credential
 AWS provider (nothing is created; plan makes no AWS calls for new resources).
 The module source is local, so after `terraform show -json` the harness writes the
 registry source/version into the plan JSON, which is what a registry install shows.
@@ -25,9 +25,9 @@ SCRIPTS = os.path.join(ROOT, "pipeline", "scripts")
 VALIDATOR = os.path.join(ROOT, "policy", "python-validator", "iod_policy.py")
 CATALOG = os.path.join(ROOT, "registry", "catalog.json")
 MODULE = os.path.join(ROOT, "modules", "terraform-aws-s3-bucket")
-WORKFLOW = os.path.join(ROOT, ".github", "workflows", "terraform-provision.yml")
+HCP_DIR = os.path.join(ROOT, "guardrails", "hcp")
 REGISTRY = "app.terraform.io/infraondemand/"
-RUN_42 = "https://github.com/acme/payments/actions/runs/42/attempts/1"
+RUN_42 = "hcp/acme/payments-prod"  # iod_pipeline_run value of the workspace running the plan
 
 PROVIDER = """
 terraform {
@@ -65,7 +65,6 @@ module "invoices_bucket" {
 # What a team's root module looks like in its repo (input to static checks).
 TEAM_REPO = """
 terraform {
-  backend "s3" {}
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -97,7 +96,7 @@ def record(case, title, expected, ok, evidence):
 
 def first_error(out, want=""):
     """The error line to quote as evidence: the one containing `want` if any."""
-    m = re.findall(r"::error[^:]*::(.*)|^FAIL - [^-]+ - (.*)$", out, re.M)
+    m = re.findall(r"^ERROR: [^:]+: (.*)$|^FAIL - (.*)$", out, re.M)
     lines = [a or b for a, b in m]
     hit = [l for l in lines if want and want in l]
     return (hit or lines or out.splitlines()[-1:] or [""])[0]
@@ -164,22 +163,6 @@ def policy_case(tf, case, title, plan, expect_msg, pipeline_run=RUN_42):
     record(case, title, f"policy fails: \"{expect_msg}\"", ok, f"exit {code}: {first_error(out, expect_msg)}")
 
 
-# ---------- workflow steps ----------
-
-def workflow_step_script(step_name):
-    """Return the `run: |` body of a named step in the reusable workflow."""
-    lines = open(WORKFLOW).read().splitlines()
-    i = next(n for n, l in enumerate(lines) if l.strip() == f"- name: {step_name}")
-    j = next(n for n in range(i, len(lines)) if lines[n].strip() == "run: |")
-    indent = len(lines[j + 1]) - len(lines[j + 1].lstrip())
-    body = []
-    for l in lines[j + 1:]:
-        if l.strip() and len(l) - len(l.lstrip()) < indent:
-            break
-        body.append(l[indent:])
-    return "\n".join(body)
-
-
 def main():
     report = sys.argv[1] if len(sys.argv) > 1 else None
     for tool in ("terraform", "bash"):
@@ -231,42 +214,31 @@ def main():
         policy_case(tf, "E2E-14", "Blocked version", tf.plan(RUN_42, version="1.4.1"), "is blocked")
         policy_case(tf, "E2E-15", "Module not in catalog", tf.plan(RUN_42, source=REGISTRY + "experimental/aws"),
                     "not in the approved module catalog")
-        # Team hard-codes run 1; the pipeline's real run is 42.
-        policy_case(tf, "E2E-16", "Spoof run tag", tf.plan("https://github.com/acme/payments/actions/runs/1/attempts/1"),
-                    "iod-pipeline-run")
+        # Team stamps another workspace's provenance; this plan runs in payments-prod.
+        policy_case(tf, "E2E-16", "Spoof run tag", tf.plan("hcp/acme/orders-prod"), "iod-pipeline-run")
         # Raw resource that slipped past static checks (e.g. generated config) is still caught on the plan.
         raw = tf.plan(RUN_42, body=MODULE_CALL + 'resource "aws_sqs_queue" "raw" {\n  name = "x"\n}\n')
         policy_case(tf, "E2E-10b", "Raw resource, caught again at plan", raw, "raw resources are not allowed")
 
         d = tempfile.mkdtemp()
-        open(os.path.join(d, "main.tf"), "w").write(TEAM_REPO.replace('backend "s3" {}', 'backend "s3" {\n    bucket = "mine"\n  }'))
+        open(os.path.join(d, "main.tf"), "w").write(TEAM_REPO.replace("terraform {", 'terraform {\n  backend "s3" {\n    bucket = "mine"\n  }'))
         code, out = sh(["bash", os.path.join(SCRIPTS, "static-checks.sh"), d])
         shutil.rmtree(d)
-        record("E2E-17", "Backend override", "static check fails: \"backend must be an empty block\"",
-               code == 1 and "backend must be an empty block" in out, f"exit {code}: {first_error(out)}")
+        record("E2E-17", "Backend override", "static check fails: \"backend and cloud blocks are not allowed\"",
+               code == 1 and "backend and cloud blocks are not allowed" in out, f"exit {code}: {first_error(out)}")
         static_case("E2E-18", "Code execution (external data source)", 'data "external" "x" {\n  program = ["sh"]\n}\n',
                     "external data source are not allowed")
         static_case("E2E-18b", "Code execution (local-exec)",
                     'resource "terraform_data" "x" {\n  provisioner "local-exec" {\n    command = "id"\n  }\n}\n',
                     "provisioners and the external data source are not allowed")
 
-        # E2E-19: the real "Validate inputs" step from the workflow, with an injection attempt
-        script = workflow_step_script("Validate inputs")
-        marker = os.path.join(tf.dir, "pwned")
-        env = {"CLOUD": "aws", "IOD_ENV": f"dev; touch {marker}", "AWS_ACCOUNT_ID": "123456789012", "AWS_REGION": "eu-west-1"}
-        code, out = sh(["bash", "-c", script], env=env)
-        good_code, _ = sh(["bash", "-c", script], env=dict(env, IOD_ENV="dev"))
-        record("E2E-19", "Script injection in environment input", "\"Validate inputs\" fails; nothing executes",
-               code == 1 and not os.path.exists(marker) and good_code == 0,
-               f"exit {code}: {first_error(out)}; marker file created: {os.path.exists(marker)}; clean input exit {good_code}")
-
-        # E2E-22: apply job only on main, never on PRs (configuration check, not a live run)
-        wf = open(WORKFLOW).read()
-        apply = wf[wf.index("\n  apply:"):]
-        cond = re.search(r"^\s+if:\s*(.+)$", apply, re.M).group(1)
-        record("E2E-22", "Feature branch apply (workflow config)", "apply job gated to main, not PRs, needs environment",
-               "github.ref == 'refs/heads/main'" in cond and "pull_request" in cond and "environment:" in apply,
-               f"apply if: {cond}")
+        # E2E-22: applies need a human, teams cannot apply or change the levers (HCP config, mocked provider)
+        sh(["terraform", "init", "-backend=false", "-input=false", "-no-color"], cwd=HCP_DIR)
+        code, out = sh(["terraform", "test", "-no-color"], cwd=HCP_DIR)
+        want = ["applies_always_need_a_human", "teams_cannot_touch_the_levers", "dynamic_credentials_split_by_phase"]
+        passed = [w for w in want if f'run "{w}"... pass' in out]
+        record("E2E-22", "Apply without approval (HCP workspace config)", "auto_apply off; developers plan only; no variable/state writes",
+               code == 0 and passed == want, f"terraform test exit {code}; passing: {', '.join(passed) or 'none'}")
 
         # E2E-63: release tag that does not match local.module_version
         code, out = sh(["bash", os.path.join(SCRIPTS, "module-contract.sh"), MODULE, "terraform-aws-s3-bucket", "v1.6.0"])

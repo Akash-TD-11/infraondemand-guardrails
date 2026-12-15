@@ -19,7 +19,7 @@ sys.path.insert(0, VALIDATOR_DIR)
 import iod_policy  # noqa: E402
 
 REG = "app.terraform.io/infraondemand/"
-RUN = "https://github.com/acme/payments/actions/runs/42/attempts/1"
+RUN = "hcp/acme/payments-prod"
 
 CATALOG = {
     "registry_prefix": REG,

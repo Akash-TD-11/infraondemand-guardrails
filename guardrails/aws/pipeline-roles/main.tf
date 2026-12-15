@@ -1,13 +1,13 @@
 # Layer 3 - Per workload account (roll out with StackSets or an account-vending pipeline).
 #
-# iod-terraform-plan      read-only, assumable from any run of the approved workflow
-# iod-terraform-pipeline  write, assumable only from the approved workflow in a
-#                         GitHub *environment* (so reviewers gate it), on main.
-# The trust policy pins `job_workflow_ref` to the platform's reusable workflow,
-# so a team's own workflow, a fork or a laptop cannot assume either role.
-#
-# Prerequisite (once per GitHub org): set the OIDC subject template to include
-# job_workflow_ref - see ../../github/oidc-subject.tf.
+# iod-terraform-plan      read-only, assumable only by the PLAN phase of the
+#                         HCP Terraform workspaces listed in hcp_workspaces
+# iod-terraform-pipeline  write, assumable only by the APPLY phase of those
+#                         workspaces (an approver confirms every apply in HCP)
+# HCP Terraform signs a workload identity token per run whose `sub` names the
+# organization, project, workspace and run phase. Nothing else - a laptop, a
+# Bitbucket pipeline, another HCP workspace - can assume either role.
+# State lives in HCP Terraform, so there is no state bucket here.
 
 terraform {
   required_version = ">= 1.6"
@@ -19,24 +19,26 @@ terraform {
   }
 }
 
-variable "github_org" {
+variable "hcp_hostname" {
+  type    = string
+  default = "app.terraform.io"
+}
+
+variable "tfe_organization" {
   type    = string
   default = "infraondemand"
 }
 
-variable "allowed_repos" {
-  description = "Business repos that may deploy into this account, e.g. [\"payments-infra\"]."
-  type        = list(string)
-}
-
-variable "allowed_environments" {
-  type    = list(string)
-  default = ["dev", "test", "prod"]
-}
-
-variable "approved_workflow" {
-  type    = string
-  default = "infraondemand/platform-guardrails/.github/workflows/terraform-provision.yml@refs/heads/main"
+variable "hcp_workspaces" {
+  description = "HCP Terraform workspaces that deploy into this account (output workload_identity_subjects of guardrails/hcp)."
+  type = list(object({
+    project   = string # e.g. iod-payments
+    workspace = string # e.g. payments-prod
+  }))
+  validation {
+    condition     = length(var.hcp_workspaces) > 0 && alltrue([for w in var.hcp_workspaces : !strcontains("${w.project}${w.workspace}", "*")])
+    error_message = "List at least one workspace, with no wildcards."
+  }
 }
 
 variable "apply_policy_arns" {
@@ -45,25 +47,20 @@ variable "apply_policy_arns" {
   default     = ["arn:aws:iam::aws:policy/PowerUserAccess"]
 }
 
-variable "admin_role_arns" {
-  description = "Break-glass role and the role that deploys this stack (e.g. stacksets-exec-*)."
-  type        = list(string)
-}
-
 data "aws_caller_identity" "current" {}
-data "aws_region" "current" {}
 
 locals {
-  account_id   = data.aws_caller_identity.current.account_id
-  oidc_host    = "token.actions.githubusercontent.com"
-  plan_subs    = [for r in var.allowed_repos : "repo:${var.github_org}/${r}:*:job_workflow_ref:${var.approved_workflow}"]
-  apply_subs   = flatten([for r in var.allowed_repos : [for e in var.allowed_environments : "repo:${var.github_org}/${r}:environment:${e}:job_workflow_ref:${var.approved_workflow}"]])
-  state_bucket = "iod-tfstate-${local.account_id}"
+  account_id = data.aws_caller_identity.current.account_id
+  oidc_host  = var.hcp_hostname
+  audience   = "aws.workload.identity" # HCP Terraform's default for AWS
+  sub        = [for w in var.hcp_workspaces : "organization:${var.tfe_organization}:project:${w.project}:workspace:${w.workspace}"]
+  plan_subs  = [for s in local.sub : "${s}:run_phase:plan"]
+  apply_subs = [for s in local.sub : "${s}:run_phase:apply"]
 }
 
-resource "aws_iam_openid_connect_provider" "github" {
+resource "aws_iam_openid_connect_provider" "hcp" {
   url            = "https://${local.oidc_host}"
-  client_id_list = ["sts.amazonaws.com"]
+  client_id_list = [local.audience]
 }
 
 data "aws_iam_policy_document" "trust_plan" {
@@ -71,15 +68,15 @@ data "aws_iam_policy_document" "trust_plan" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [aws_iam_openid_connect_provider.hcp.arn]
     }
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:aud"
-      values   = ["sts.amazonaws.com"]
+      values   = [local.audience]
     }
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values   = local.plan_subs
     }
@@ -91,12 +88,12 @@ data "aws_iam_policy_document" "trust_apply" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [aws_iam_openid_connect_provider.hcp.arn]
     }
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:aud"
-      values   = ["sts.amazonaws.com"]
+      values   = [local.audience]
     }
     condition {
       test     = "StringEquals"
@@ -121,8 +118,8 @@ locals {
 
 # =============================================================================
 # Plan identity: can read configuration (to refresh state) but not data.
-# A PR plan runs code from the PR, so it must not be able to read
-# secrets or object contents and print them in the plan output.
+# A speculative plan runs code from a pull request, so it must not be able to
+# read secrets or object contents and print them in the plan output.
 # =============================================================================
 
 resource "aws_iam_role" "plan" {
@@ -136,19 +133,6 @@ resource "aws_iam_role_policy_attachment" "plan_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-resource "aws_iam_role_policy" "plan_state" {
-  name = "iod-state-access"
-  role = aws_iam_role.plan.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.state.arn },
-      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.state.arn}/*" },
-      { Effect = "Allow", Action = ["s3:PutObject", "s3:DeleteObject"], Resource = "${aws_s3_bucket.state.arn}/*.tflock" },
-    ]
-  })
-}
-
 resource "aws_iam_role_policy" "plan_no_data_reads" {
   name = "iod-deny-data-plane-reads"
   role = aws_iam_role.plan.id
@@ -156,19 +140,17 @@ resource "aws_iam_role_policy" "plan_no_data_reads" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid         = "NoObjectReadsExceptState"
-        Effect      = "Deny"
-        Action      = ["s3:GetObject", "s3:GetObjectVersion"]
-        NotResource = ["${aws_s3_bucket.state.arn}/*"]
+        Sid      = "NoObjectReads"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = "*"
       },
       {
-        # Blocks SecureString parameters, encrypted objects and every other
-        # decrypt, except decrypting state through S3.
-        Sid       = "NoDecryptExceptStateViaS3"
-        Effect    = "Deny"
-        Action    = ["kms:Decrypt", "kms:GenerateDataKey*"]
-        Resource  = "*"
-        Condition = { StringNotEquals = { "kms:ViaService" = "s3.${data.aws_region.current.name}.amazonaws.com" } }
+        # Blocks SecureString parameters, encrypted objects and every other decrypt.
+        Sid      = "NoDecrypt"
+        Effect   = "Deny"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+        Resource = "*"
       },
       {
         Sid    = "NoDataPlaneReads"
@@ -252,12 +234,6 @@ resource "aws_iam_policy" "workload_boundary" {
         Action   = ["events:DeleteRule", "events:DisableRule", "events:PutRule", "events:RemoveTargets", "events:PutTargets"]
         Resource = "arn:aws:events:*:${local.account_id}:rule/iod-*"
       },
-      {
-        Sid      = "ProtectState"
-        Effect   = "Deny"
-        Action   = ["s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:DeleteBucket", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
-        Resource = aws_s3_bucket.state.arn
-      },
     ]
   })
 }
@@ -327,62 +303,10 @@ resource "aws_iam_role_policy" "apply_workload_iam" {
   })
 }
 
-# ---- State: only pipeline identities can touch it, so local applies fail. ----
-
-resource "aws_s3_bucket" "state" {
-  bucket = local.state_bucket
-}
-
-resource "aws_s3_bucket_versioning" "state" {
-  bucket = aws_s3_bucket.state.id
-  versioning_configuration { status = "Enabled" }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
-  bucket = aws_s3_bucket.state.id
-  rule {
-    apply_server_side_encryption_by_default { sse_algorithm = "aws:kms" }
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "state" {
-  bucket                  = aws_s3_bucket.state.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_policy" "state" {
-  bucket = aws_s3_bucket.state.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "OnlyPipelineCanAccessState"
-      Effect    = "Deny"
-      Principal = "*"
-      Action    = "s3:*"
-      Resource  = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
-      Condition = {
-        ArnNotLike = {
-          "aws:PrincipalArn" = concat([aws_iam_role.plan.arn, aws_iam_role.apply.arn], var.admin_role_arns)
-        }
-      }
-      }, {
-      Sid       = "TLSOnly"
-      Effect    = "Deny"
-      Principal = "*"
-      Action    = "s3:*"
-      Resource  = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
-      Condition = { Bool = { "aws:SecureTransport" = "false" } }
-    }]
-  })
-}
-
 output "plan_role_arn" { value = aws_iam_role.plan.arn }
 output "apply_role_arn" { value = aws_iam_role.apply.arn }
 output "workload_boundary_arn" {
   description = "Modules that create IAM roles must set permissions_boundary to this and path = \"/iod-workload/\"."
   value       = aws_iam_policy.workload_boundary.arn
 }
-output "state_bucket" { value = aws_s3_bucket.state.bucket }
+output "oidc_provider_arn" { value = aws_iam_openid_connect_provider.hcp.arn }

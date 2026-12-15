@@ -1,0 +1,31 @@
+# CI for platform-guardrails itself. guardrails/bitbucket makes a passing build
+# a merge check on main, so every change to policy, guardrails or the catalog
+# is tested before HCP Terraform picks it up.
+image: python:3.13-slim
+
+definitions:
+  steps:
+    - step: &test
+        name: test
+        script:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip make git ca-certificates >/dev/null
+          - bash pipeline/bitbucket/install-tools.sh terraform
+          - make test
+    - step: &tfpolicy
+        name: tfpolicy
+        script:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip make ca-certificates >/dev/null
+          - bash pipeline/bitbucket/install-tools.sh terraform tfpolicy
+          - make tfpolicy-test
+
+pipelines:
+  pull-requests:
+    "**":
+      - parallel:
+          - step: *test
+          - step: *tfpolicy
+  branches:
+    main:
+      - parallel:
+          - step: *test
+          - step: *tfpolicy

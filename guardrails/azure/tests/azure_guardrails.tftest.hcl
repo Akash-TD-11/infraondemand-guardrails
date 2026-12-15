@@ -1,14 +1,5 @@
 # Unit tests for the Azure guardrails. Mocked providers: no tenant needed.
 mock_provider "azurerm" {
-  mock_resource "azurerm_storage_account" {
-    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-iod-tfstate/providers/Microsoft.Storage/storageAccounts/stiodtfstate" }
-  }
-  mock_resource "azurerm_storage_container" {
-    defaults = { id = "https://stiodtfstate.blob.core.windows.net/tfstate-team" }
-  }
-  mock_resource "azurerm_resource_group" {
-    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-iod-tfstate" }
-  }
   mock_resource "azurerm_policy_definition" {
     defaults = { id = "/providers/Microsoft.Management/managementGroups/mg-business/providers/Microsoft.Authorization/policyDefinitions/iod-require-tags" }
   }
@@ -27,12 +18,12 @@ variables {
   management_group_id      = "/providers/Microsoft.Management/managementGroups/mg-business"
   teams = {
     payments = {
-      repos                  = ["payments-infra", "payments-data"]
+      workspaces             = ["payments-dev", "payments-prod"]
       subscription_ids       = ["11111111-1111-1111-1111-111111111111"]
       reader_group_object_id = "22222222-2222-2222-2222-222222222222"
     }
     orders = {
-      repos                  = ["orders-infra"]
+      workspaces             = ["orders-prod"]
       subscription_ids       = ["33333333-3333-3333-3333-333333333333", "44444444-4444-4444-4444-444444444444"]
       reader_group_object_id = "55555555-5555-5555-5555-555555555555"
     }
@@ -47,24 +38,24 @@ run "one_identity_pair_per_team" {
   }
 }
 
-run "federated_credentials_pin_workflow" {
+run "credentials_trust_hcp_workspace_and_phase" {
   command = apply
   assert {
-    condition     = length(local.plan_creds) == 6 && length(local.apply_creds) == 9 # (2+1 repos) x 2 contexts / x 3 envs
-    error_message = "Unexpected number of federated credentials."
+    condition     = length(local.plan_creds) == 3 && length(local.apply_creds) == 3
+    error_message = "One plan and one apply credential per workspace expected."
   }
   assert {
-    condition = alltrue([for c in concat(values(local.plan_creds), values(local.apply_creds)) :
-    endswith(c.subject, ":job_workflow_ref:infraondemand/platform-guardrails/.github/workflows/terraform-provision.yml@refs/heads/main")])
-    error_message = "Every credential must trust only the approved workflow."
+    condition     = local.plan_creds["payments/payments-prod/plan"].subject == "organization:infraondemand:project:iod-payments:workspace:payments-prod:run_phase:plan"
+    error_message = "Plan credential subject format is wrong."
   }
   assert {
-    condition     = local.apply_creds["payments/payments-infra/prod"].subject == "repo:infraondemand/payments-infra:environment:prod:job_workflow_ref:infraondemand/platform-guardrails/.github/workflows/terraform-provision.yml@refs/heads/main"
-    error_message = "Apply subject format is wrong."
+    condition     = alltrue([for c in values(local.plan_creds) : endswith(c.subject, ":run_phase:plan")]) && alltrue([for c in values(local.apply_creds) : endswith(c.subject, ":run_phase:apply")])
+    error_message = "Plan identities trust only plan runs; apply identities only apply runs."
   }
   assert {
-    condition     = alltrue([for c in values(local.apply_creds) : strcontains(c.subject, ":environment:")])
-    error_message = "Apply credentials must require a GitHub environment."
+    condition = alltrue([for c in concat(values(azuread_application_federated_identity_credential.plan), values(azuread_application_federated_identity_credential.apply)) :
+    c.issuer == "https://app.terraform.io" && toset(c.audiences) == toset(["api://AzureADTokenExchange"])])
+    error_message = "Credentials must trust HCP Terraform with the Azure token-exchange audience."
   }
 }
 
@@ -75,8 +66,8 @@ run "teams_are_isolated" {
     error_message = "A team must only get access to its own subscriptions."
   }
   assert {
-    condition     = alltrue([for k, c in azurerm_storage_container.state : c.name == "tfstate-${k}"])
-    error_message = "Each team needs its own state container (named as init.sh expects)."
+    condition     = alltrue([for k, c in local.apply_creds : strcontains(c.subject, ":project:iod-${c.team}:")])
+    error_message = "A team's identity must only trust its own project's workspaces."
   }
 }
 
@@ -112,10 +103,16 @@ run "tag_policy_denies_missing_tags" {
   }
 }
 
-run "state_has_no_shared_keys" {
-  command = apply
-  assert {
-    condition     = azurerm_storage_account.state.shared_access_key_enabled == false && azurerm_storage_account.state.min_tls_version == "TLS1_2"
-    error_message = "State account must be Entra-only and TLS 1.2+."
+run "rejects_too_many_workspaces" {
+  command = plan
+  variables {
+    teams = {
+      big = {
+        workspaces             = [for i in range(21) : "big-${i}"]
+        subscription_ids       = ["11111111-1111-1111-1111-111111111111"]
+        reader_group_object_id = "22222222-2222-2222-2222-222222222222"
+      }
+    }
   }
+  expect_failures = [var.teams]
 }

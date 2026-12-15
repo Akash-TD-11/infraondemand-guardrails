@@ -1,8 +1,9 @@
-# What a business team's repo looks like: modules only, pinned, empty backend.
+# What a business team's repo looks like: modules only, pinned, no backend.
+# HCP Terraform workspace payments-prod (guardrails/hcp) runs it from Bitbucket;
+# the workspace owns state and supplies AWS credentials for each run phase.
 
 terraform {
   required_version = ">= 1.6"
-  backend "s3" {} # the pipeline supplies bucket/key/region
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -15,7 +16,7 @@ provider "aws" {
   region = "eu-west-1"
 }
 
-# Set by the pipeline (TF_VAR_iod_pipeline_run). Policy rejects any other value.
+# Set by the HCP workspace (hcp/<org>/<workspace>). Policy rejects any other value.
 variable "iod_pipeline_run" {
   type = string
 }

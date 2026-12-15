@@ -20,7 +20,7 @@ Standard library only, so the pipeline needs nothing beyond python3.
 
 Usage:
   python3 -I iod_policy.py plan.json --catalog registry/catalog.json \
-      [--pipeline-run URL] [--format text|github|json]
+      [--pipeline-run hcp/<org>/<workspace>] [--format text|github|json]
 Exit codes: 0 pass, 1 policy violations, 2 bad input.
 """
 
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="infraondemand pipeline policy for a Terraform plan")
     ap.add_argument("plan", help="output of `terraform show -json tfplan`")
     ap.add_argument("--catalog", required=True, help="registry/catalog.json")
-    ap.add_argument("--pipeline-run", help="this run's URL; omit locally to skip the run-tag check")
+    ap.add_argument("--pipeline-run", help="expected iod-pipeline-run value (hcp/<org>/<workspace>); omit to skip the run-tag check")
     ap.add_argument("--format", choices=("text", "github", "json"), default="text")
     args = ap.parse_args(argv)
 

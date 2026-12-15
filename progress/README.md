@@ -19,7 +19,7 @@ Status as of **13 Dec 2026**: all four enforcement layers are built and tested i
 |-------|-------|-------------|------------------------|
 | 1. Registry | ✅ | ✅ | ❌ |
 | 2. Pipeline policy | ✅ | ✅ | ❌ |
-| 3. Cloud guardrails (AWS, Azure, GitHub) | ✅ | ✅ | ❌ |
+| 3. Cloud and platform guardrails (AWS, Azure, HCP Terraform, Bitbucket) | ✅ | ✅ | ❌ |
 | 4. Detection (AWS, Azure) | ✅ | ✅ | ❌ |
 | Hardening (escalation, data leaks, supply chain) | ✅ | ✅ | ❌ |
 | Test suites + E2E test-case catalog | ✅ | n/a | E2E: 15/45 run locally, all pass; 30 need cloud |

@@ -1,0 +1,19 @@
+# Pull-request check for business-team repos. Copy to bitbucket-pipelines.yml.
+# HCP Terraform runs the plan (and the Terraform Policy sets) itself; this step
+# fails fast on what policy cannot see: provisioners, the external data source,
+# backend/cloud blocks and local modules. guardrails/bitbucket makes a passing
+# build a merge check.
+#
+# Needs secured workspace variable IOD_PLATFORM_TOKEN: a repository access token
+# for platform-guardrails with repository:read.
+image: python:3.13-slim
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: iod static checks
+          script:
+            - apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+            - git clone --depth 1 --branch main "https://x-token-auth:${IOD_PLATFORM_TOKEN}@bitbucket.org/${BITBUCKET_WORKSPACE}/platform-guardrails.git" /tmp/iod-platform
+            - bash /tmp/iod-platform/pipeline/scripts/static-checks.sh .
